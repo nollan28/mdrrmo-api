@@ -5,16 +5,11 @@ declare(strict_types=1);
 /**
  * MDRRMO Emergency Reporting API
  * POST /api/incidents/create.php
- *
- * Inserts an emergency report into public.emergency_incidents.
- * Creates the required PostGIS geom value from longitude/latitude.
  */
 
 // =====================================================
 // 1. CORS CONFIGURATION
 // =====================================================
-
-header('Content-Type: application/json; charset=utf-8');
 
 $allowedOrigins = [
     'https://mdrrmo-emergency-uyf0.hatchable.site',
@@ -23,7 +18,12 @@ $allowedOrigins = [
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
-if (in_array($origin, $allowedOrigins, true)) {
+header('Content-Type: application/json; charset=utf-8');
+
+// Temporary deployment diagnostic header
+header('X-MDRRMO-CORS-Config: constituents-v1');
+
+if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
     header('Vary: Origin');
 }
@@ -32,10 +32,8 @@ header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Access-Control-Max-Age: 86400');
 
-header('X-MDRRMO-CORS-Config: constituents-v1');
-
 // =====================================================
-// 2. STANDARD API RESPONSE
+// 2. RESPONSE FUNCTION
 // =====================================================
 
 function respond(int $status, array $data): never
@@ -51,13 +49,28 @@ function respond(int $status, array $data): never
 }
 
 // =====================================================
-// 3. HANDLE OPTIONS AND REQUEST METHOD
+// 3. VALIDATE REQUEST ORIGIN
+// =====================================================
+
+if ($origin !== '' && !in_array($origin, $allowedOrigins, true)) {
+    respond(403, [
+        'success' => false,
+        'message' => 'This website is not authorized to access the API.'
+    ]);
+}
+
+// =====================================================
+// 4. HANDLE OPTIONS REQUEST
 // =====================================================
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
+
+// =====================================================
+// 5. ALLOW POST ONLY
+// =====================================================
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST, OPTIONS');
@@ -69,12 +82,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 // =====================================================
-// 4. PROCESS EMERGENCY REPORT
+// 6. PROCESS EMERGENCY REPORT
 // =====================================================
 
 try {
 
-    // Load database connection.
     require_once __DIR__ . '/../../../src/db_connection.php';
 
     if (!function_exists('getDatabaseConnection')) {
@@ -83,7 +95,7 @@ try {
         );
     }
 
-    // Read submitted FormData fields.
+    // Read FormData
     $emergencyType = trim((string)($_POST['emergency_type'] ?? ''));
     $description = trim((string)($_POST['description'] ?? ''));
     $personsRaw = $_POST['persons_affected'] ?? null;
@@ -92,7 +104,7 @@ try {
     $accuracyRaw = $_POST['gps_accuracy'] ?? null;
 
     // =================================================
-    // 5. VALIDATE EMERGENCY TYPE
+    // 7. VALIDATE EMERGENCY TYPE
     // =================================================
 
     $allowedTypes = [
@@ -114,7 +126,7 @@ try {
     }
 
     // =================================================
-    // 6. VALIDATE DESCRIPTION
+    // 8. VALIDATE DESCRIPTION
     // =================================================
 
     if ($description === '') {
@@ -132,7 +144,7 @@ try {
     }
 
     // =================================================
-    // 7. VALIDATE PERSONS AFFECTED
+    // 9. VALIDATE PERSONS AFFECTED
     // =================================================
 
     if (
@@ -147,7 +159,7 @@ try {
     }
 
     // =================================================
-    // 8. VALIDATE GPS COORDINATES
+    // 10. VALIDATE GPS COORDINATES
     // =================================================
 
     if (
@@ -175,7 +187,7 @@ try {
     }
 
     // =================================================
-    // 9. VALIDATE GPS ACCURACY
+    // 11. VALIDATE GPS ACCURACY
     // =================================================
 
     $accuracy = null;
@@ -193,14 +205,8 @@ try {
     }
 
     // =================================================
-    // 10. VALIDATE OPTIONAL PHOTO
+    // 12. VALIDATE OPTIONAL PHOTO
     // =================================================
-
-    /*
-     * IMPORTANT:
-     * This code validates the uploaded photo but does not
-     * store it in the database or external file storage.
-     */
 
     if (
         isset($_FILES['photo']) &&
@@ -240,20 +246,14 @@ try {
     }
 
     // =================================================
-    // 11. CONNECT TO DATABASE
+    // 13. DATABASE CONNECTION
     // =================================================
 
     $pdo = getDatabaseConnection();
 
     // =================================================
-    // 12. INSERT EMERGENCY INCIDENT
+    // 14. INSERT INCIDENT
     // =================================================
-
-    /*
-     * geom is NOT NULL in the database.
-     * Longitude comes first, followed by latitude.
-     * Coordinate system: WGS84 (SRID 4326).
-     */
 
     $sql = "
         INSERT INTO public.emergency_incidents (
@@ -308,7 +308,7 @@ try {
     }
 
     // =================================================
-    // 13. RETURN SUCCESS RESPONSE
+    // 15. SUCCESS RESPONSE
     // =================================================
 
     respond(201, [
@@ -320,7 +320,6 @@ try {
 
 } catch (Throwable $e) {
 
-    // Keep detailed errors in Render logs.
     error_log(
         'MDRRMO create incident API error: ' .
         get_class($e) . ': ' . $e->getMessage()
