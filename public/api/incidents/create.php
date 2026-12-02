@@ -9,7 +9,9 @@ declare(strict_types=1);
 * Creates the required PostGIS geom value from longitude/latitude.
 */
 
+
 header('Content-Type: application/json; charset=utf-8');
+
 $allowedOrigins = [
     'https://mdrrmo-emergency-uyf0.hatchable.site',
     'https://mdrrmo-constituents-9za6.hatchable.site'
@@ -22,9 +24,6 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Vary: Origin');
 }
 
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Access-Control-Max-Age: 86400');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Access-Control-Max-Age: 86400');
