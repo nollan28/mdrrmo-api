@@ -2,7 +2,7 @@
 
 header('Content-Type: application/json');
 
-require_once _DIR_ . '/../../../src/database.php';
+require_once __DIR__ . '/../../../src/db_connection.php';
 
 try {
 
