@@ -32,6 +32,7 @@ header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Access-Control-Max-Age: 86400');
 
+header('X-MDRRMO-CORS-Config: constituents-v1');
 // =====================================================
 // 2. STANDARD API RESPONSE
 // =====================================================
