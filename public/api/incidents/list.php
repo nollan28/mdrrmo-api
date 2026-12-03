@@ -1,6 +1,4 @@
-
 <?php
-
 /**
  * MDRRMO Response Emergency System
  * Command Center - Incident List API
