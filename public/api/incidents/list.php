@@ -1,34 +1,30 @@
-
 <?php
+declare(strict_types=1);
+
 /**
  * MDRRMO Response Emergency System
  * Command Center - Incident List API
  *
- * Endpoint:
  * GET /api/incidents/list.php
- *
- * Optional query parameters:
- * ?status=reported
- * ?type=Flood
- * ?limit=100
  */
+
+ob_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('X-Content-Type-Options: nosniff');
 
-/**
- * JSON response helper.
- */
-function mdrrmoIncidentListResponse(
-    int $statusCode,
-    array $payload
-): void {
+function mdrrmoIncidentListResponse(int $statusCode, array $payload): void
+{
+    if (ob_get_level() > 0) {
+        ob_clean();
+    }
+
     http_response_code($statusCode);
 
     echo json_encode(
         $payload,
-        JSON_UNESCAPED_SLASHES |
-        JSON_INVALID_UTF8_SUBSTITUTE
+        JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
     );
 
     exit;
@@ -46,31 +42,19 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
     mdrrmoIncidentListResponse(405, [
         'success' => false,
-        'message' => 'Method not allowed. Use GET to retrieve incidents.'
+        'message' => 'Method not allowed. Use GET.'
     ]);
 }
 
-// Get API key from Render environment variables.
+// Verify API key.
 $expectedApiKey = trim((string) getenv('MDRRMO_API_KEY'));
 
-if ($expectedApiKey === '') {
-    error_log('MDRRMO_API_KEY environment variable is not configured.');
-
-    mdrrmoIncidentListResponse(503, [
-        'success' => false,
-        'message' => 'Incident service is not configured.'
-    ]);
-}
-
-// Retrieve Authorization header.
 $providedApiKey = $_SERVER['HTTP_AUTHORIZATION']
     ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
     ?? '';
 
 if ($providedApiKey === '' && function_exists('getallheaders')) {
-    $headers = getallheaders();
-
-    foreach ($headers as $name => $value) {
+    foreach (getallheaders() as $name => $value) {
         if (strtolower($name) === 'authorization') {
             $providedApiKey = $value;
             break;
@@ -78,24 +62,17 @@ if ($providedApiKey === '' && function_exists('getallheaders')) {
     }
 }
 
-// Extract Bearer token.
-if (stripos($providedApiKey, 'Bearer ') === 0) {
-    $providedApiKey = trim(substr($providedApiKey, 7));
+if (preg_match('/^Bearer\s+(.+)$/i', trim($providedApiKey), $matches)) {
+    $providedApiKey = trim($matches[1]);
 }
 
-// Safe diagnostic logging.
-error_log('MDRRMO API key diagnostic: ' . json_encode([
-    'render_key_exists' => $expectedApiKey !== '',
-    'render_key_length' => strlen($expectedApiKey),
-    'authorization_header_received' => $providedApiKey !== '',
-    'received_key_length' => strlen($providedApiKey),
-    'keys_match' => (
-        $providedApiKey !== '' &&
-        hash_equals($expectedApiKey, $providedApiKey)
-    )
-]));
+if ($expectedApiKey === '') {
+    mdrrmoIncidentListResponse(503, [
+        'success' => false,
+        'message' => 'Incident service is not configured.'
+    ]);
+}
 
-// Verify API key.
 if (
     $providedApiKey === '' ||
     !hash_equals($expectedApiKey, $providedApiKey)
@@ -107,37 +84,25 @@ if (
 }
 
 try {
-    // Load PostgreSQL connection helper.
     $databaseFile = dirname(__DIR__, 3)
         . '/src/db_connection.php';
 
-    if (
-        !is_file($databaseFile) ||
-        !is_readable($databaseFile)
-    ) {
-        throw new RuntimeException(
-            'Database connection helper not found or unreadable.'
-        );
+    if (!is_file($databaseFile) || !is_readable($databaseFile)) {
+        throw new RuntimeException('Database connection helper unavailable.');
     }
 
     require_once $databaseFile;
 
     if (!function_exists('getDatabaseConnection')) {
-        throw new RuntimeException(
-            'getDatabaseConnection() is not defined.'
-        );
+        throw new RuntimeException('Database connection function unavailable.');
     }
 
     $pdo = getDatabaseConnection();
 
     if (!$pdo instanceof PDO) {
-        throw new RuntimeException(
-            'Database helper did not return a valid PDO connection.'
-        );
+        throw new RuntimeException('Invalid database connection.');
     }
 
-    // Build incident query.
-    // Only photo availability is returned, never photo binary data.
     $sql = '
         SELECT
             incident_id,
@@ -156,30 +121,17 @@ try {
 
     $params = [];
 
-    // Optional status filter.
-    if (
-        isset($_GET['status']) &&
-        trim((string) $_GET['status']) !== ''
-    ) {
+    if (isset($_GET['status']) && trim((string) $_GET['status']) !== '') {
         $sql .= ' AND LOWER(status) = LOWER(:status)';
         $params['status'] = trim((string) $_GET['status']);
     }
 
-    // Optional emergency type filter.
-    if (
-        isset($_GET['type']) &&
-        trim((string) $_GET['type']) !== ''
-    ) {
+    if (isset($_GET['type']) && trim((string) $_GET['type']) !== '') {
         $sql .= ' AND LOWER(emergency_type) = LOWER(:type)';
         $params['type'] = trim((string) $_GET['type']);
     }
 
-    // Validate requested limit.
-    $requestedLimit = filter_input(
-        INPUT_GET,
-        'limit',
-        FILTER_VALIDATE_INT
-    );
+    $requestedLimit = filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT);
 
     if ($requestedLimit === false || $requestedLimit === null) {
         $requestedLimit = 100;
@@ -191,51 +143,34 @@ try {
         ORDER BY reported_at DESC NULLS LAST, incident_id DESC
         LIMIT ' . $limit;
 
-    // Execute query.
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
 
     $incidents = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Convert database values.
     foreach ($incidents as &$incident) {
+        $incident['incident_id'] = (int) $incident['incident_id'];
 
-        if (isset($incident['incident_id'])) {
-            $incident['incident_id'] =
-                (int) $incident['incident_id'];
-        }
-
-        if (
-            isset($incident['persons_affected']) &&
-            is_numeric($incident['persons_affected'])
-        ) {
+        if (isset($incident['persons_affected']) &&
+            is_numeric($incident['persons_affected'])) {
             $incident['persons_affected'] =
                 (int) $incident['persons_affected'];
         }
 
-        foreach (
-            ['latitude', 'longitude', 'gps_accuracy'] as $field
-        ) {
-            if (
-                isset($incident[$field]) &&
-                is_numeric($incident[$field])
-            ) {
-                $incident[$field] =
-                    (float) $incident[$field];
+        foreach (['latitude', 'longitude', 'gps_accuracy'] as $field) {
+            if (isset($incident[$field]) && is_numeric($incident[$field])) {
+                $incident[$field] = (float) $incident[$field];
             }
         }
 
-        // Convert PostgreSQL boolean to PHP boolean.
-        $incident['photo_available'] =
-            filter_var(
-                $incident['photo_available'] ?? false,
-                FILTER_VALIDATE_BOOLEAN
-            );
+        $incident['photo_available'] = filter_var(
+            $incident['photo_available'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
     }
 
     unset($incident);
 
-    // Return incident data.
     mdrrmoIncidentListResponse(200, [
         'success' => true,
         'message' => 'Emergency reports retrieved successfully.',
@@ -244,14 +179,10 @@ try {
     ]);
 
 } catch (Throwable $e) {
-
-    error_log(
-        'MDRRMO incident list API error: ' .
-        $e->getMessage()
-    );
+    error_log('MDRRMO incident list API error: ' . $e->getMessage());
 
     mdrrmoIncidentListResponse(500, [
         'success' => false,
-        'message' => 'Unable to retrieve incident reports. Check the Render server logs.'
+        'message' => 'Unable to retrieve incident reports.'
     ]);
 }
