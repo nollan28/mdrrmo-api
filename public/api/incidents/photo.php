@@ -1,19 +1,17 @@
 <?php
 declare(strict_types=1);
 
-/**
- * MDRRMO Response Emergency System
- * Retrieve an incident photo from PostgreSQL.
- *
- * Endpoint:
- * GET /api/incidents/photo.php?id=123
- */
+ob_start();
 
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('X-Content-Type-Options: nosniff');
 
-function sendError(int $status, string $message): void
+function mdrrmoPhotoError(int $status, string $message): void
 {
+    if (ob_get_level() > 0) {
+        ob_clean();
+    }
+
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
 
@@ -21,29 +19,56 @@ function sendError(int $status, string $message): void
         'success' => false,
         'message' => $message
     ]);
+
     exit;
 }
 
-// Allow GET only.
+// Only GET requests are allowed.
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     header('Allow: GET');
-    sendError(405, 'Method not allowed.');
+    mdrrmoPhotoError(405, 'Method not allowed.');
+}
+
+// Read API key from Render.
+$expectedApiKey = trim((string) getenv('MDRRMO_API_KEY'));
+
+// Read Authorization header using multiple methods.
+$providedApiKey = $_SERVER['HTTP_AUTHORIZATION']
+    ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+    ?? '';
+
+if ($providedApiKey === '' && function_exists('getallheaders')) {
+    foreach (getallheaders() as $name => $value) {
+        if (strtolower($name) === 'authorization') {
+            $providedApiKey = $value;
+            break;
+        }
+    }
+}
+
+// Extract Bearer token.
+if (preg_match('/^Bearer\s+(.+)$/i', trim($providedApiKey), $matches)) {
+    $providedApiKey = trim($matches[1]);
+}
+
+if ($expectedApiKey === '') {
+    mdrrmoPhotoError(503, 'API authentication is not configured.');
 }
 
 // Verify API key.
-$apiKey = getenv('MDRRMO_API_KEY');
-
-$authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-
-if ($apiKey === false || $apiKey === '') {
-    sendError(500, 'API authentication is not configured.');
-}
-
 if (
-    !preg_match('/^Bearer\s+(.+)$/i', $authorization, $matches) ||
-    !hash_equals($apiKey, trim($matches[1]))
+    $providedApiKey === '' ||
+    !hash_equals($expectedApiKey, $providedApiKey)
 ) {
-    sendError(401, 'Unauthorized.');
+    error_log('MDRRMO photo authentication failed: ' . json_encode([
+        'render_key_exists' => $expectedApiKey !== '',
+        'authorization_header_received' => $providedApiKey !== '',
+        'received_key_length' => strlen($providedApiKey),
+        'keys_match' => $providedApiKey !== ''
+            && hash_equals($expectedApiKey, $providedApiKey)
+    ]));
+
+    mdrrmoPhotoError(401, 'Unauthorized. Valid API credentials are required.');
 }
 
 // Validate incident ID.
@@ -55,7 +80,7 @@ $incidentId = filter_input(
 );
 
 if ($incidentId === false || $incidentId === null) {
-    sendError(400, 'A valid incident ID is required.');
+    mdrrmoPhotoError(400, 'A valid incident ID is required.');
 }
 
 try {
@@ -64,10 +89,7 @@ try {
     $pdo = getDatabaseConnection();
 
     $stmt = $pdo->prepare("
-        SELECT
-            photo_data,
-            photo_mime_type,
-            photo_size
+        SELECT photo_data, photo_mime_type, photo_size
         FROM public.emergency_incidents
         WHERE incident_id = :incident_id
         LIMIT 1
@@ -80,7 +102,7 @@ try {
     $photo = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$photo || $photo['photo_data'] === null) {
-        sendError(404, 'No photo is available for this incident.');
+        mdrrmoPhotoError(404, 'No photo is available for this incident.');
     }
 
     $mimeType = strtolower(trim((string) $photo['photo_mime_type']));
@@ -92,7 +114,7 @@ try {
     ];
 
     if (!in_array($mimeType, $allowedTypes, true)) {
-        sendError(415, 'Unsupported photo format.');
+        mdrrmoPhotoError(415, 'Unsupported photo format.');
     }
 
     $imageData = $photo['photo_data'];
@@ -102,18 +124,23 @@ try {
     }
 
     if (!is_string($imageData) || $imageData === '') {
-        sendError(500, 'Unable to read the stored photo.');
+        mdrrmoPhotoError(500, 'Unable to read the stored photo.');
     }
 
-    // Handle PostgreSQL hexadecimal BYTEA representation.
-    if (str_starts_with($imageData, '\x')) {
+    // Decode PostgreSQL BYTEA hexadecimal representation if necessary.
+    if (str_starts_with($imageData, '\\x')) {
         $decoded = hex2bin(substr($imageData, 2));
 
         if ($decoded === false) {
-            sendError(500, 'Unable to decode the stored photo.');
+            mdrrmoPhotoError(500, 'Unable to decode the stored photo.');
         }
 
         $imageData = $decoded;
+    }
+
+    // Remove buffered output before sending image bytes.
+    if (ob_get_level() > 0) {
+        ob_clean();
     }
 
     header('Content-Type: ' . $mimeType);
@@ -121,12 +148,12 @@ try {
     header('Content-Length: ' . strlen($imageData));
 
     http_response_code(200);
+
     echo $imageData;
     exit;
 
 } catch (Throwable $e) {
     error_log('MDRRMO photo retrieval error: ' . $e->getMessage());
 
-    sendError(500, 'Unable to retrieve the incident photo.');
+    mdrrmoPhotoError(500, 'Unable to retrieve the incident photo.');
 }
-
