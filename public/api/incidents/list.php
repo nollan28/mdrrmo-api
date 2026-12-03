@@ -1,3 +1,4 @@
+
 <?php
 declare(strict_types=1);
 
@@ -17,6 +18,9 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
+/**
+ * JSON response helper.
+ */
 function mdrrmoIncidentListResponse(
     int $statusCode,
     array $payload
@@ -48,10 +52,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     ]);
 }
 
-// Require an API key configured in Render.
-$expectedApiKey = getenv('MDRRMO_API_KEY');
+// Get API key from Render environment variables.
+$expectedApiKey = trim((string) getenv('MDRRMO_API_KEY'));
 
-if (!$expectedApiKey) {
+if ($expectedApiKey === '') {
     error_log('MDRRMO_API_KEY environment variable is not configured.');
 
     mdrrmoIncidentListResponse(503, [
@@ -60,8 +64,24 @@ if (!$expectedApiKey) {
     ]);
 }
 
-$providedApiKey = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+// Retrieve Authorization header.
+// Apache/Render may expose it under different server variables.
+$providedApiKey = $_SERVER['HTTP_AUTHORIZATION']
+    ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+    ?? '';
 
+if ($providedApiKey === '' && function_exists('getallheaders')) {
+    $headers = getallheaders();
+
+    foreach ($headers as $name => $value) {
+        if (strtolower($name) === 'authorization') {
+            $providedApiKey = $value;
+            break;
+        }
+    }
+}
+
+// Extract Bearer token.
 if (stripos($providedApiKey, 'Bearer ') === 0) {
     $providedApiKey = trim(substr($providedApiKey, 7));
 }
@@ -77,7 +97,7 @@ if (
 }
 
 try {
-    // Load the PostgreSQL connection helper.
+    // Load PostgreSQL connection helper.
     $databaseFile = dirname(__DIR__, 3)
         . '/src/db_connection.php';
 
@@ -106,7 +126,7 @@ try {
         );
     }
 
-    // Build the incident query.
+    // Build incident query.
     $sql = '
         SELECT
             incident_id,
