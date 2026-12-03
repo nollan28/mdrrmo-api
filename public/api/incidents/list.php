@@ -83,6 +83,20 @@ if (stripos($providedApiKey, 'Bearer ') === 0) {
     $providedApiKey = trim(substr($providedApiKey, 7));
 }
 
+// Safe diagnostic logging.
+// Does not record or expose either API key.
+error_log('MDRRMO API key diagnostic: ' . json_encode([
+    'render_key_exists' => $expectedApiKey !== '',
+    'render_key_length' => strlen($expectedApiKey),
+    'authorization_header_received' => $providedApiKey !== '',
+    'received_key_length' => strlen($providedApiKey),
+    'keys_match' => (
+        $providedApiKey !== '' &&
+        hash_equals($expectedApiKey, $providedApiKey)
+    )
+]));
+
+// Verify API key.
 if (
     $providedApiKey === '' ||
     !hash_equals($expectedApiKey, $providedApiKey)
