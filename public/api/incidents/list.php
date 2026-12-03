@@ -1,3 +1,4 @@
+
 <?php
 /**
  * MDRRMO Response Emergency System
@@ -62,7 +63,6 @@ if ($expectedApiKey === '') {
 }
 
 // Retrieve Authorization header.
-// Apache/Render may expose it under different server variables.
 $providedApiKey = $_SERVER['HTTP_AUTHORIZATION']
     ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
     ?? '';
@@ -84,7 +84,6 @@ if (stripos($providedApiKey, 'Bearer ') === 0) {
 }
 
 // Safe diagnostic logging.
-// Does not record or expose either API key.
 error_log('MDRRMO API key diagnostic: ' . json_encode([
     'render_key_exists' => $expectedApiKey !== '',
     'render_key_length' => strlen($expectedApiKey),
@@ -138,6 +137,7 @@ try {
     }
 
     // Build incident query.
+    // Only photo availability is returned, never photo binary data.
     $sql = '
         SELECT
             incident_id,
@@ -148,7 +148,8 @@ try {
             longitude,
             gps_accuracy,
             status,
-            reported_at
+            reported_at,
+            (photo_data IS NOT NULL) AS photo_available
         FROM public.emergency_incidents
         WHERE 1 = 1
     ';
@@ -196,8 +197,9 @@ try {
 
     $incidents = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Convert numeric database values.
+    // Convert database values.
     foreach ($incidents as &$incident) {
+
         if (isset($incident['incident_id'])) {
             $incident['incident_id'] =
                 (int) $incident['incident_id'];
@@ -222,6 +224,13 @@ try {
                     (float) $incident[$field];
             }
         }
+
+        // Convert PostgreSQL boolean to PHP boolean.
+        $incident['photo_available'] =
+            filter_var(
+                $incident['photo_available'] ?? false,
+                FILTER_VALIDATE_BOOLEAN
+            );
     }
 
     unset($incident);
@@ -235,6 +244,7 @@ try {
     ]);
 
 } catch (Throwable $e) {
+
     error_log(
         'MDRRMO incident list API error: ' .
         $e->getMessage()
