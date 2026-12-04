@@ -5,7 +5,7 @@ declare(strict_types=1);
  * MDRRMO Emergency Reporting API
  * POST /api/incidents/create.php
  *
- * Saves incident details and uploaded photos in PostgreSQL.
+ * Saves incident details, barangay, and uploaded photos in PostgreSQL.
  */
 
 // =====================================================
@@ -105,6 +105,7 @@ try {
 
     $emergencyType = trim((string)($_POST['emergency_type'] ?? ''));
     $description = trim((string)($_POST['description'] ?? ''));
+    $barangay = trim((string)($_POST['barangay'] ?? ''));
 
     $personsRaw = $_POST['persons_affected'] ?? null;
     $latitudeRaw = $_POST['latitude'] ?? null;
@@ -318,6 +319,7 @@ try {
     $sql = "
         INSERT INTO public.emergency_incidents (
             emergency_type,
+            barangay,
             latitude,
             longitude,
             gps_accuracy,
@@ -334,6 +336,7 @@ try {
         )
         VALUES (
             :emergency_type,
+            :barangay,
             :latitude,
             :longitude,
             :gps_accuracy,
@@ -357,6 +360,13 @@ try {
     $stmt = $pdo->prepare($sql);
 
     $stmt->bindValue(':emergency_type', $emergencyType);
+
+    $stmt->bindValue(
+        ':barangay',
+        $barangay !== '' ? $barangay : null,
+        $barangay !== '' ? PDO::PARAM_STR : PDO::PARAM_NULL
+    );
+
     $stmt->bindValue(':latitude', $latitude);
     $stmt->bindValue(':longitude', $longitude);
 
