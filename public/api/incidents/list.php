@@ -112,6 +112,7 @@ try {
             latitude,
             longitude,
             gps_accuracy,
+            barangay,
             status,
             reported_at,
             (photo_data IS NOT NULL) AS photo_available
